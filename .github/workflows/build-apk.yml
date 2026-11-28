@@ -1,0 +1,48 @@
+name: Build APK
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unzip project
+        run: |
+          for z in geo-intel*.zip; do
+            if [ -f "$z" ]; then unzip -o "$z"; fi
+          done
+          test -f package.json || { echo "::error::geo-intel.zip is missing from the repository"; exit 1; }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm install
+      - run: npm test
+      - run: npm run build
+        env:
+          MAPTILER_KEY: ${{ secrets.MAPTILER_KEY }}
+      - run: npx cap add android
+      - run: node android-setup.mjs
+      - run: npx cap sync android
+      - run: chmod +x gradlew && ./gradlew assembleDebug
+        working-directory: android
+      - run: cp android/app/build/outputs/apk/debug/app-debug.apk geo-intelligence.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: geo-intelligence-apk
+          path: geo-intelligence.apk
+      - name: Publish APK to Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="build-${{ github.run_number }}"
+          gh release create "$TAG" geo-intelligence.apk --title "APK $TAG" --notes "نسخة تجريبية (debug)"
